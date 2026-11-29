@@ -246,6 +246,7 @@ name = "camora-routing"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "camora-core",
  "camora-media",
  "camora-virtual-camera",

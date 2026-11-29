@@ -118,6 +118,36 @@ try {
     if ($LASTEXITCODE -or $codec -notcontains 'h264') { throw 'The playback address did not receive the UDP stream' }
     Invoke-Camora output create udp-test --type udp --destination $destination --playback-url $viewer
     if ((Wait-ForRoute udp-playback) -ne $udpPid) { throw 'Updating a playback URL restarted the media worker' }
+
+    $hlsListener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $hlsListener.Start()
+    $hlsPort = $hlsListener.LocalEndpoint.Port
+    $hlsListener.Stop()
+    $hlsUrl = "http://127.0.0.1:$hlsPort/smoke/index.m3u8"
+    Invoke-Camora output create hls-test --type hls --destination $hlsUrl
+    Invoke-Camora route create hls-playback --source test-pattern --output hls-test --resolution 320x180 --fps 15
+    $null = Wait-ForRoute hls-playback
+    $playlistReady = $false
+    for ($i = 0; $i -lt 30; $i++) {
+        try {
+            $playlist = Invoke-WebRequest -Uri $hlsUrl -TimeoutSec 4 -UseBasicParsing
+            $playlistText = if ($playlist.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($playlist.Content) } else { [string]$playlist.Content }
+            if ($playlist.StatusCode -eq 200 -and $playlistText -match '#EXTM3U' -and $playlistText -match '\.ts') {
+                $playlistReady = $true
+                break
+            }
+        } catch { }
+        Start-Sleep -Milliseconds 350
+    }
+    if (-not $playlistReady) { throw 'The local HLS server did not publish a live playlist with segments' }
+    $hlsCodec = & ffprobe -v error -analyzeduration 2000000 -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 $hlsUrl
+    if ($LASTEXITCODE -or $hlsCodec -notcontains 'h264') { throw "ffprobe could not read H.264 from the local HLS stream: $hlsCodec" }
+    Invoke-Camora route disable hls-playback
+    Start-Sleep -Milliseconds 500
+    $hlsStatus = Invoke-Camora status --json | Out-String | ConvertFrom-Json
+    if (-not ($hlsStatus.services | Where-Object { $_.name -eq 'Local HLS' -and $_.state -eq 'idle' })) {
+        throw 'Local HLS service did not return to idle after disabling route'
+    }
     Write-Output 'Camora end-to-end smoke checks passed.'
 } finally {
     $null = & $binary daemon stop 2>$null

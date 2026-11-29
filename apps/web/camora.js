@@ -26,6 +26,7 @@ const sourceKinds = [
 const outputKinds = [
   { value: "null", label: "Test only (discard video)" },
   { value: "file", label: "Record to MPEG-TS file" },
+  { value: "hls", label: "HLS (HTTP stream)" },
   { value: "udp", label: "UDP stream" },
   { value: "srt", label: "SRT stream" },
   { value: "rtmp", label: "RTMP stream" },
@@ -297,6 +298,22 @@ function outputAccess(output) {
     return {
       address: destination.protocol + "//" + destination.host + destination.pathname,
       hint: "Open in an RTSP player when the stream is running."
+    };
+  }
+  if (output.kind === "hls") {
+    let pathname = destination.pathname || "/";
+    if (!pathname.toLowerCase().endsWith(".m3u8")) {
+      pathname = (pathname.endsWith("/") ? pathname : pathname + "/") + "index.m3u8";
+    }
+    const wildcard = destination.hostname === "0.0.0.0" || destination.hostname === "[::]";
+    const host = wildcard
+      ? location.hostname + (destination.port ? ":" + destination.port : "")
+      : destination.host;
+    return {
+      address: destination.protocol + "//" + host + pathname,
+      hint: wildcard
+        ? "Open in an HLS player, VLC, or browser (use host.docker.internal from containers on Docker Desktop)."
+        : "Open in an HLS player, VLC, or FFmpeg when the stream is running."
     };
   }
   if (output.kind === "udp" && destination.port) {
@@ -623,6 +640,7 @@ const sourceFields = {
 };
 const outputFields = {
   file: ["Recording path on the daemon host", "Absolute path ending in .ts"],
+  hls: ["HLS HTTP URL", "http://127.0.0.1:8888/live/index.m3u8"],
   udp: ["UDP destination", "udp://127.0.0.1:5000"],
   srt: ["SRT destination", "srt://receiver-host:9000?mode=caller"],
   rtmp: ["RTMP destination", "rtmp://stream-host/live/feed"],
@@ -664,7 +682,11 @@ function targetEditor(key, original, loadDevices) {
       const playbackUrl = input("playback-url", kind === original.kind ? original.playback_url : "");
       Object.assign(playbackUrl, { autocomplete: "off", placeholder: "https://stream-host/watch" });
       const group = el("div", undefined, "form-group");
-      group.append(addressField, field("Playback URL (optional)", playbackUrl));
+      group.append(addressField);
+      if (kind === "hls") {
+        group.append(el("p", "Use 127.0.0.1 for local playback, 0.0.0.0 to serve containers/LAN clients, or a remote http(s):// server for HTTP PUT push.", "field-hint"));
+      }
+      group.append(field("Playback URL (optional)", playbackUrl));
       return { field: group, value: () => address.value.trim(), playbackUrl: () => playbackUrl.value.trim() };
     }
     return { field: addressField, value: () => address.value.trim() };

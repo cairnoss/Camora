@@ -29,7 +29,7 @@ Example change:
 
 Use `put_source`, `put_output`, `put_route`, or `put_camera` with an ID and the corresponding object to create or update a resource. Send `Camora-Create-Only: true` with a put action to create a resource and receive HTTP 409 if the ID already exists. Use the matching `remove_*` action with an ID to remove it. `set_route_enabled` and `set_camera_enabled` take an ID and an `enabled` boolean. `switch_camera` takes a camera ID and a configured source ID.
 
-Set an output’s optional `playback_url` to record a separate viewer endpoint for a network output. This value is used by the dashboard and leaves the publish destination in effect.
+Set an output’s optional `playback_url` to record a separate viewer endpoint for a network output. This value is used by the dashboard and leaves the publish destination in effect. Local `http://` `hls` outputs (on `127.0.0.1`, `localhost`, `::1`, `0.0.0.0`, or `::`) are served directly by Camora's built-in HTTP listener while the route is enabled; remote `http://` or `https://` `hls` outputs push playlists and segments with HTTP `PUT`.
 
 File sources loop by default. Set `source.play_once` to `true` for a file source to stop at the end. The worker reports `completed` after successful playback.
 

@@ -128,6 +128,7 @@ pub fn start(
     output: Option<&Output>,
     device: Option<&str>,
     video: &Video,
+    local_hls_playlist: Option<&Path>,
 ) -> Result<MediaChild> {
     let mut command = command(source, true)?;
     command.args([
@@ -186,6 +187,39 @@ pub fn start(
                 }
                 OutputKind::Rtsp => {
                     command.args(["-f", "rtsp", "-rtsp_transport", "tcp", destination]);
+                }
+                OutputKind::Hls => {
+                    command.args([
+                        "-sc_threshold",
+                        "0",
+                        "-f",
+                        "hls",
+                        "-hls_time",
+                        "2",
+                        "-hls_list_size",
+                        "5",
+                    ]);
+                    if let Some(playlist) = local_hls_playlist {
+                        let directory = playlist.parent().context("HLS playlist directory")?;
+                        let segment = directory.join("seg_%05d.ts");
+                        command.args([
+                            "-hls_delete_threshold",
+                            "2",
+                            "-hls_flags",
+                            "delete_segments+independent_segments+temp_file",
+                            "-hls_segment_filename",
+                            segment.to_str().context("HLS segment path")?,
+                            playlist.to_str().context("HLS playlist path")?,
+                        ]);
+                    } else {
+                        command.args([
+                            "-method",
+                            "PUT",
+                            "-hls_flags",
+                            "delete_segments+independent_segments",
+                            destination,
+                        ]);
+                    }
                 }
                 OutputKind::Null => unreachable!(),
             }

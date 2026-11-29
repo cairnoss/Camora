@@ -33,13 +33,19 @@ Run this with the Windows package to create a route from a generated test patter
 
 Open `rtsp://127.0.0.1:8554/preview` in an RTSP player on the same computer. The packaged daemon starts the local listener when the route is enabled. The [Routes page](http://127.0.0.1:8765/#routes) shows the playback address and has a **Copy** button. If a remote streaming server supplies a separate viewer address, set **Playback URL** when editing the output.
 
+You can also publish a built-in HTTP HLS stream (`--type hls`), using `127.0.0.1` for local playback or `0.0.0.0` to serve containers and LAN clients:
+
+```powershell
+.\dist\camora.exe output create web-hls --type hls --destination http://0.0.0.0:8888/live/index.m3u8
+```
+
 ## Media and platform support
 
 | Category | Supported options |
 | --- | --- |
 | Inputs | Test pattern, media file, RTSP, RTMP, HTTP(S), UDP, and SRT |
 | Device capture | DirectShow cameras and desktop on Windows, V4L2 cameras and X11 on Linux, and AVFoundation on macOS |
-| Outputs | RTSP, RTMP, UDP and SRT MPEG-TS, local MPEG-TS recording, and a discard output for testing |
+| Outputs | HLS (HTTP), RTSP, RTMP, UDP and SRT MPEG-TS, local MPEG-TS recording, and a discard output for testing |
 | Virtual cameras | Windows 11 with the Camora provider installed, or Linux with a provisioned [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) device. macOS virtual-camera output is pending. |
 | Controls | Web dashboard, Windows desktop app, CLI, TUI, and [HTTP API](docs/api.md) |
 

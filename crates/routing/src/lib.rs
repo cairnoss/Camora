@@ -1,8 +1,10 @@
+mod local_hls;
 mod local_rtsp;
 
 use camora_core::{Config, Output, ServiceStatus, Source, Video, WorkerStatus};
 use camora_media::MediaChild;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -15,6 +17,7 @@ struct Job {
     source: Source,
     output: Option<Output>,
     local_rtsp: Option<SocketAddr>,
+    local_hls: Option<local_hls::HlsTarget>,
     device: Option<String>,
     #[cfg(all(windows, target_env = "msvc"))]
     camera_name: Option<String>,
@@ -65,7 +68,7 @@ impl Worker {
         self.retry_at = Instant::now() + Duration::from_secs(5);
     }
 
-    async fn tick(&mut self) {
+    async fn tick(&mut self, local_hls_playlist: Option<&Path>) {
         if self.completed {
             return;
         }
@@ -113,6 +116,7 @@ impl Worker {
             job.output.as_ref(),
             job.device.as_deref(),
             &job.video,
+            local_hls_playlist,
         ) {
             Ok(mut child) => {
                 #[cfg(all(windows, target_env = "msvc"))]
@@ -189,6 +193,7 @@ impl Worker {
 pub struct Router {
     workers: BTreeMap<String, Worker>,
     rtsp: local_rtsp::LocalRtsp,
+    hls: local_hls::LocalHls,
 }
 
 impl Router {
@@ -198,12 +203,14 @@ impl Router {
             let mut output = config.outputs[&route.output].clone();
             output.playback_url = None;
             let local_rtsp = local_rtsp::endpoint(&mut output);
+            let local_hls = local_hls::endpoint(&output);
             desired.insert(
                 format!("route/{id}"),
                 Job {
                     source: config.sources[&route.source].clone(),
                     output: Some(output),
                     local_rtsp,
+                    local_hls,
                     device: None,
                     #[cfg(all(windows, target_env = "msvc"))]
                     camera_name: None,
@@ -218,6 +225,7 @@ impl Router {
                     source: config.sources[&camera.source].clone(),
                     output: None,
                     local_rtsp: None,
+                    local_hls: None,
                     device: Some(camera.device.clone()),
                     #[cfg(all(windows, target_env = "msvc"))]
                     camera_name: config.camera_name(id),
@@ -239,6 +247,14 @@ impl Router {
         self.rtsp
             .reconcile(desired.values().filter_map(|job| job.local_rtsp).collect())
             .await;
+        self.hls
+            .reconcile(
+                desired
+                    .values()
+                    .filter_map(|job| job.local_hls.clone())
+                    .collect(),
+            )
+            .await;
         for (id, job) in desired {
             self.workers.entry(id).or_insert_with(|| Worker::new(job));
         }
@@ -247,13 +263,24 @@ impl Router {
 
     pub async fn tick(&mut self) {
         self.rtsp.tick().await;
+        self.hls.tick().await;
         for worker in self.workers.values_mut() {
-            if worker
+            let rtsp_ready = worker
                 .job
                 .local_rtsp
-                .is_none_or(|address| self.rtsp.ready(address))
-            {
-                worker.tick().await;
+                .is_none_or(|address| self.rtsp.ready(address));
+            let hls_ready = worker
+                .job
+                .local_hls
+                .as_ref()
+                .is_none_or(|target| self.hls.ready(target.address));
+            if rtsp_ready && hls_ready {
+                let hls_playlist = worker
+                    .job
+                    .local_hls
+                    .as_ref()
+                    .and_then(|target| self.hls.playlist_path(target));
+                worker.tick(hls_playlist.as_deref()).await;
             } else if worker.child.is_some() {
                 worker.stop().await;
                 worker.progress = Arc::default();
@@ -262,7 +289,9 @@ impl Router {
     }
 
     pub fn services(&self) -> Vec<ServiceStatus> {
-        self.rtsp.status()
+        let mut services = self.rtsp.status();
+        services.extend(self.hls.status());
+        services
     }
 
     pub fn status(&self) -> BTreeMap<String, WorkerStatus> {
@@ -278,5 +307,6 @@ impl Router {
         }
         self.workers.clear();
         self.rtsp.stop().await;
+        self.hls.stop().await;
     }
 }

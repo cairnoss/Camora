@@ -48,6 +48,7 @@ pub enum OutputKind {
     Srt,
     Rtmp,
     Rtsp,
+    Hls,
     File,
     Null,
 }
@@ -232,7 +233,9 @@ impl Config {
                     route.output
                 );
                 if let Some(destination) = output.destination.as_deref() {
-                    let destination = if cfg!(windows) && output.kind == OutputKind::File {
+                    let destination = if output.kind == OutputKind::Hls {
+                        normalized_hls_key(destination)?
+                    } else if cfg!(windows) && output.kind == OutputKind::File {
                         destination.replace('/', "\\").to_lowercase()
                     } else {
                         destination.to_owned()
@@ -339,9 +342,78 @@ impl Output {
             Srt => checked_url(required(&self.destination)?, &["srt"])?,
             Rtmp => checked_url(required(&self.destination)?, &["rtmp", "rtmps"])?,
             Rtsp => checked_url(required(&self.destination)?, &["rtsp"])?,
+            Hls => {
+                let raw = required(&self.destination)?;
+                checked_url(raw, &["http", "https"])?;
+                let url = Url::parse(raw).context("expected an HLS URL")?;
+                ensure!(
+                    url.query().is_none() && url.fragment().is_none(),
+                    "HLS output URL must not include a query or fragment"
+                );
+                parse_hls_path(url.path())?;
+            }
         }
         Ok(())
     }
+}
+
+pub fn parse_hls_path(path: &str) -> Result<(String, String)> {
+    ensure!(
+        !path.contains(['\\', '%', '\0', '\r', '\n']) && !path.contains(".."),
+        "invalid HLS path"
+    );
+    let mut segments = Vec::new();
+    for segment in path.split('/') {
+        if segment.is_empty() {
+            continue;
+        }
+        ensure!(
+            segment.len() <= 64
+                && !segment.starts_with('.')
+                && segment
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
+            "invalid HLS path segment"
+        );
+        segments.push(segment);
+    }
+    if let Some(last) = segments.last().copied() {
+        if last.len() > 5 && last.to_ascii_lowercase().ends_with(".m3u8") {
+            let prefix = if segments.len() == 1 {
+                String::new()
+            } else {
+                format!("/{}", segments[..segments.len() - 1].join("/"))
+            };
+            return Ok((prefix, last.to_owned()));
+        }
+    }
+    let prefix = if segments.is_empty() {
+        String::new()
+    } else {
+        format!("/{}", segments.join("/"))
+    };
+    Ok((prefix, "index.m3u8".to_owned()))
+}
+
+fn normalized_hls_key(input: &str) -> Result<String> {
+    let url = Url::parse(input).context("expected an HLS URL")?;
+    let host = url.host_str().context("HLS URL requires a host")?;
+    let bare = host.trim_matches(['[', ']']);
+    let normalized_host = if bare.eq_ignore_ascii_case("localhost") {
+        "127.0.0.1".to_owned()
+    } else if bare.contains(':') {
+        format!("[{}]", bare.to_ascii_lowercase())
+    } else {
+        bare.to_ascii_lowercase()
+    };
+    let port = url
+        .port_or_known_default()
+        .context("HLS URL requires a port")?;
+    let (mount_prefix, _) = parse_hls_path(url.path())?;
+    Ok(format!(
+        "{}://{normalized_host}:{port}{mount_prefix}",
+        url.scheme()
+    ))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -560,5 +632,98 @@ mod tests {
         .apply(&mut config)
         .unwrap_err();
         assert!(err.to_string().contains("virtual device"));
+    }
+
+    #[test]
+    fn hls_output_validation_and_collisions() -> Result<()> {
+        assert_eq!(
+            parse_hls_path("/live/index.m3u8")?,
+            ("/live".into(), "index.m3u8".into())
+        );
+        assert_eq!(
+            parse_hls_path("/live")?,
+            ("/live".into(), "index.m3u8".into())
+        );
+        assert_eq!(
+            parse_hls_path("/stream.m3u8")?,
+            (String::new(), "stream.m3u8".into())
+        );
+        assert!(parse_hls_path("/live/../secret.m3u8").is_err());
+
+        let mut config = test_config();
+        Change::PutOutput {
+            id: "hls-a".into(),
+            output: Output {
+                kind: OutputKind::Hls,
+                destination: Some("http://127.0.0.1:8888/live".into()),
+                playback_url: None,
+            },
+        }
+        .apply(&mut config)?;
+        Change::PutOutput {
+            id: "hls-b".into(),
+            output: Output {
+                kind: OutputKind::Hls,
+                destination: Some("http://localhost:8888/live/index.m3u8".into()),
+                playback_url: None,
+            },
+        }
+        .apply(&mut config)?;
+        Change::PutOutput {
+            id: "hls-c".into(),
+            output: Output {
+                kind: OutputKind::Hls,
+                destination: Some("http://127.0.0.1:8888/other/index.m3u8".into()),
+                playback_url: None,
+            },
+        }
+        .apply(&mut config)?;
+
+        Change::PutRoute {
+            id: "route-a".into(),
+            route: Route {
+                source: "test-pattern".into(),
+                output: "hls-a".into(),
+                video: Video::default(),
+                enabled: true,
+            },
+        }
+        .apply(&mut config)?;
+
+        // Same mount on localhost:8888/live collides with 127.0.0.1:8888/live.
+        let mut candidate = config.clone();
+        let collision = Change::PutRoute {
+            id: "route-b".into(),
+            route: Route {
+                source: "test-pattern".into(),
+                output: "hls-b".into(),
+                video: Video::default(),
+                enabled: true,
+            },
+        }
+        .apply(&mut candidate);
+        assert!(collision.is_err());
+
+        // Different mount on same host/port is allowed.
+        Change::PutRoute {
+            id: "route-c".into(),
+            route: Route {
+                source: "test-pattern".into(),
+                output: "hls-c".into(),
+                video: Video::default(),
+                enabled: true,
+            },
+        }
+        .apply(&mut config)?;
+
+        // Query strings and fragments are rejected.
+        assert!(Output {
+            kind: OutputKind::Hls,
+            destination: Some("http://127.0.0.1:8888/live/index.m3u8?token=1".into()),
+            playback_url: None,
+        }
+        .validate()
+        .is_err());
+        Ok(())
     }
 }
