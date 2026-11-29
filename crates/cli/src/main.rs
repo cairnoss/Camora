@@ -169,16 +169,26 @@ enum RouteAction {
 #[derive(Subcommand)]
 enum CameraAction {
     List,
+    /// Register the native Windows virtual-camera provider (Administrator)
+    Install,
     Create {
         id: String,
         #[arg(long)]
         source: String,
-        #[arg(long, default_value = "/dev/video10")]
+        #[arg(long, default_value = camora_virtual_camera::default_device())]
         device: String,
         #[arg(long)]
         name: Option<String>,
+        #[arg(long)]
+        paused: bool,
         #[command(flatten)]
         video: VideoOptions,
+    },
+    Enable {
+        id: String,
+    },
+    Disable {
+        id: String,
     },
     Switch {
         id: String,
@@ -240,6 +250,13 @@ fn main() -> Result<()> {
             return camora_runtime::package(&output, [&ffmpeg, &mediamtx, &notices]);
         }
         Action::Notices => return camora_runtime::notices(),
+        Action::Camera {
+            command: CameraAction::Install,
+        } => {
+            camora_virtual_camera::install()?;
+            println!("Camora Windows virtual-camera provider installed.");
+            return Ok(());
+        }
         action => action,
     };
     if matches!(action, Action::Doctor) {
@@ -282,6 +299,7 @@ fn main() -> Result<()> {
                             "unavailable"
                         }
                     );
+                    println!("{}", camora_virtual_camera::details().1);
                 }
             }
         }
@@ -390,6 +408,7 @@ fn main() -> Result<()> {
         }
         Action::Camera { command } => {
             return match command {
+                CameraAction::Install => unreachable!(),
                 CameraAction::List => {
                     let config = client.config()?;
                     let cameras = config.cameras.iter().map(|(id, c)| (id, serde_json::json!({
@@ -403,6 +422,7 @@ fn main() -> Result<()> {
                     source,
                     device,
                     name,
+                    paused,
                     video,
                 } => client.change(Change::PutCamera {
                     id,
@@ -411,9 +431,15 @@ fn main() -> Result<()> {
                         device,
                         display_name: name,
                         video: video.video()?,
-                        enabled: true,
+                        enabled: !paused,
                     },
                 }),
+                CameraAction::Enable { id } => {
+                    client.change(Change::SetCameraEnabled { id, enabled: true })
+                }
+                CameraAction::Disable { id } => {
+                    client.change(Change::SetCameraEnabled { id, enabled: false })
+                }
                 CameraAction::Switch { id, source } => {
                     client.change(Change::SwitchCamera { id, source })
                 }

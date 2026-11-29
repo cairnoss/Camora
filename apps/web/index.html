@@ -10,26 +10,29 @@
   <script src="/camora.js" defer></script>
 </head>
 <body>
-<div class="layout">
-  <aside class="sidebar">
-    <a class="brand" href="#overview"><img src="/camora.svg" width="36" height="36" alt=""><strong>Camora</strong></a>
-    <nav aria-label="Workspace">
-      <a href="#overview" data-page="overview"><span class="icon grid"></span>Overview</a>
-      <a href="#sources" data-page="sources"><span class="icon video"></span>Sources</a>
-      <a href="#routes" data-page="routes"><span class="icon route"></span>Routes</a>
-      <a href="#outputs" data-page="outputs"><span class="icon output"></span>Outputs</a>
-      <a href="#cameras" data-page="cameras"><span class="icon camera"></span>Virtual cameras</a>
-      <a href="#services" data-page="services"><span class="icon route"></span>Services</a>
-      <a href="#settings" data-page="settings"><span class="icon settings"></span>Settings</a>
+<div class="layout" id="layout" data-sidebar-collapsed="true">
+  <aside class="sidebar" id="workspace-sidebar">
+    <a class="brand" href="#overview" aria-label="Camora home" title="Camora home"><img src="/camora.svg" width="36" height="36" alt=""></a>
+    <nav id="workspace-nav" aria-label="Workspace">
+      <a href="#overview" data-page="overview" aria-label="Overview" title="Overview"><svg class="icon" aria-hidden="true"><use href="/icons.svg#grid"></use></svg><span class="nav-label">Overview</span></a>
+      <a href="#sources" data-page="sources" aria-label="Sources" title="Sources"><svg class="icon" aria-hidden="true"><use href="/icons.svg#video"></use></svg><span class="nav-label">Sources</span></a>
+      <a href="#routes" data-page="routes" aria-label="Routes" title="Routes"><svg class="icon" aria-hidden="true"><use href="/icons.svg#route"></use></svg><span class="nav-label">Routes</span></a>
+      <a href="#outputs" data-page="outputs" aria-label="Outputs" title="Outputs"><svg class="icon" aria-hidden="true"><use href="/icons.svg#output"></use></svg><span class="nav-label">Outputs</span></a>
+      <a href="#cameras" data-page="cameras" aria-label="Virtual cameras" title="Virtual cameras"><svg class="icon" aria-hidden="true"><use href="/icons.svg#camera"></use></svg><span class="nav-label full-label">Virtual cameras</span><span class="nav-label compact-label">Cameras</span></a>
+      <a href="#services" data-page="services" aria-label="Services" title="Services"><svg class="icon" aria-hidden="true"><use href="/icons.svg#server"></use></svg><span class="nav-label">Services</span></a>
+      <a href="#settings" data-page="settings" aria-label="Settings" title="Settings"><svg class="icon" aria-hidden="true"><use href="/icons.svg#settings"></use></svg><span class="nav-label">Settings</span></a>
     </nav>
     <div class="sidebar-footer">
-      <div class="daemon-dot" id="connection-dot"></div><div><strong id="connection">Connecting</strong><small id="version">Camora daemon</small></div>
+      <div class="daemon-dot" id="connection-dot" aria-hidden="true"></div><div class="sidebar-status"><strong id="connection">Connecting</strong><small id="version">Camora daemon</small></div>
     </div>
   </aside>
   <main>
     <header class="topbar">
-      <span>Workspace <span class="divider">/</span> <strong id="breadcrumb">Overview</strong></span>
-      <button id="theme" class="button icon-button" type="button" aria-label="Switch color theme" title="Switch color theme"><span class="icon theme"></span></button>
+      <div class="topbar-start">
+        <button id="sidebar-toggle" class="button icon-button" type="button" aria-controls="workspace-sidebar" aria-expanded="false" aria-label="Expand sidebar" title="Expand sidebar"><svg class="icon" aria-hidden="true"><use href="/icons.svg#sidebar-open"></use></svg></button>
+        <span>Workspace <span class="divider">/</span> <strong id="breadcrumb">Overview</strong></span>
+      </div>
+      <button id="theme" class="button icon-button" type="button" aria-label="Switch color theme" title="Switch color theme"><svg class="icon" aria-hidden="true"><use href="/icons.svg#moon"></use></svg></button>
     </header>
     <div class="workspace">
       <div class="notice" id="notice" role="status" hidden></div>
@@ -40,7 +43,7 @@
 </div>
 <dialog id="dialog">
   <form id="form">
-    <div class="dialog-header"><h2 id="dialog-title"></h2><button id="close-dialog" class="button icon-button" type="button" aria-label="Close">×</button></div>
+    <div class="dialog-header"><h2 id="dialog-title"></h2><button id="close-dialog" class="button icon-button" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/icons.svg#close"></use></svg></button></div>
     <div id="fields"></div>
     <p id="form-error" role="alert" class="form-error" hidden></p>
     <div class="dialog-actions"><button id="cancel" class="button" type="button">Cancel</button><button class="button primary" id="submit" type="submit">Save</button></div>

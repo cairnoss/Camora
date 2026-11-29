@@ -24,6 +24,11 @@ fn ffmpeg() -> Command {
     background_command(std::env::var_os("CAMORA_FFMPEG_PATH").unwrap_or_else(|| "ffmpeg".into()))
 }
 
+fn dshow_video_input(input: &str) -> String {
+    let name = input.strip_prefix("video=").unwrap_or(input);
+    format!("video={}", name.replace(':', r"\:"))
+}
+
 fn command(source: &Source, pace: bool) -> Result<Command> {
     source.validate()?;
     let mut command = ffmpeg();
@@ -81,7 +86,14 @@ fn command(source: &Source, pace: bool) -> Result<Command> {
         }
         Camera => {
             if cfg!(target_os = "windows") {
-                command.args(["-f", "dshow", "-i", &format!("video={input}")]);
+                command.args([
+                    "-f",
+                    "dshow",
+                    "-rtbufsize",
+                    "64M",
+                    "-i",
+                    &dshow_video_input(input),
+                ]);
             } else if cfg!(target_os = "macos") && input.bytes().all(|b| b.is_ascii_digit()) {
                 command.args(["-f", "avfoundation", "-i", &format!("{input}:none")]);
             } else if cfg!(target_os = "linux") {
@@ -126,6 +138,12 @@ pub fn start(
     ]);
     if let Some(device) = device {
         camora_virtual_camera::validate_device(device)?;
+        camora_virtual_camera::validate_video(video.width, video.height, video.fps)?;
+        #[cfg(all(windows, target_env = "msvc"))]
+        command.stdout(Stdio::piped()).args([
+            "-c:v", "rawvideo", "-pix_fmt", "nv12", "-threads", "1", "-f", "rawvideo", "pipe:1",
+        ]);
+        #[cfg(not(all(windows, target_env = "msvc")))]
         command.args([
             "-c:v", "rawvideo", "-pix_fmt", "yuv420p", "-threads", "1", "-f", "v4l2", device,
         ]);
@@ -246,6 +264,59 @@ pub async fn available() -> bool {
         .is_ok_and(|result| result.is_ok_and(|output| output.status.success()))
 }
 
+fn quoted_token(line: &str) -> Option<&str> {
+    let (_, tail) = line.split_once('"')?;
+    let (value, _) = tail.split_once('"')?;
+    Some(value)
+}
+
+fn parse_dshow_devices(stderr: &str) -> Vec<Device> {
+    let mut entries: Vec<(String, Option<String>)> = Vec::new();
+    let mut expecting_alt = false;
+    for line in stderr.lines() {
+        let trimmed = line.trim();
+        if trimmed.ends_with("(video)") {
+            expecting_alt = false;
+            if let Some(name) = quoted_token(trimmed) {
+                entries.push((name.into(), None));
+            }
+        } else if expecting_alt && trimmed.contains("Alternative name ") {
+            expecting_alt = false;
+            if let Some(alt) = quoted_token(trimmed) {
+                if let Some(last) = entries.last_mut() {
+                    last.1 = Some(alt.into());
+                }
+            }
+            continue;
+        } else {
+            expecting_alt = false;
+        }
+        if trimmed.ends_with("(video)") && !entries.is_empty() {
+            expecting_alt = true;
+        }
+    }
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    for (name, _) in &entries {
+        *counts.entry(name.clone()).or_default() += 1;
+    }
+    entries
+        .into_iter()
+        .map(|(name, alt)| {
+            let input = if counts.get(&name).copied().unwrap_or(0) > 1 {
+                alt.unwrap_or_else(|| name.clone())
+            } else {
+                name.clone()
+            };
+            Device {
+                kind: "camera".into(),
+                virtual_camera: false,
+                input,
+                name,
+            }
+        })
+        .collect()
+}
+
 pub async fn discover() -> Vec<Device> {
     if cfg!(target_os = "linux") {
         let mut devices: Vec<_> = fs::read_dir("/sys/class/video4linux")
@@ -292,21 +363,20 @@ pub async fn discover() -> Vec<Device> {
         return vec![];
     };
     let stderr = String::from_utf8_lossy(&output.stderr);
+    if cfg!(target_os = "windows") {
+        let mut devices = parse_dshow_devices(&stderr);
+        devices.push(Device {
+            kind: "screen".into(),
+            virtual_camera: false,
+            input: "desktop".into(),
+            name: "Desktop".into(),
+        });
+        return devices;
+    }
     let mut devices = Vec::new();
     let mut av_video = false;
     for line in stderr.lines() {
-        if cfg!(target_os = "windows") && line.trim_end().ends_with("(video)") {
-            if let Some((_, tail)) = line.split_once('"') {
-                if let Some((name, _)) = tail.split_once('"') {
-                    devices.push(Device {
-                        kind: "camera".into(),
-                        virtual_camera: false,
-                        input: name.into(),
-                        name: name.into(),
-                    });
-                }
-            }
-        } else if cfg!(target_os = "macos") && line.contains("AVFoundation video devices:") {
+        if cfg!(target_os = "macos") && line.contains("AVFoundation video devices:") {
             av_video = true;
         } else if line.contains("AVFoundation audio devices:") {
             av_video = false;
@@ -328,13 +398,46 @@ pub async fn discover() -> Vec<Device> {
             }
         }
     }
-    if cfg!(target_os = "windows") {
-        devices.push(Device {
-            kind: "screen".into(),
-            virtual_camera: false,
-            input: "desktop".into(),
-            name: "Desktop".into(),
-        });
-    }
     devices
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dshow_video_input_escapes_colons() {
+        assert_eq!(
+            dshow_video_input("ASUS FHD webcam"),
+            "video=ASUS FHD webcam"
+        );
+        assert_eq!(
+            dshow_video_input("USB Camera: HD 1080p"),
+            r"video=USB Camera\: HD 1080p"
+        );
+        assert_eq!(
+            dshow_video_input("video=@device_pnp_usb"),
+            "video=@device_pnp_usb"
+        );
+    }
+
+    #[test]
+    fn dshow_discovery_disambiguates_duplicate_names() {
+        let sample = concat!(
+            "[in#0 @ 0] \"ASUS FHD webcam\" (video)\n",
+            "[in#0 @ 0]   Alternative name \"@device_pnp_1\"\n",
+            "[in#0 @ 0] \"USB Capture\" (video)\n",
+            "[in#0 @ 0]   Alternative name \"@device_pnp_2\"\n",
+            "[in#0 @ 0] \"USB Capture\" (video)\n",
+            "[in#0 @ 0]   Alternative name \"@device_pnp_3\"\n",
+            "[in#0 @ 0] \"Microphone\" (audio)\n",
+        );
+        let devices = parse_dshow_devices(sample);
+        assert_eq!(devices.len(), 3);
+        assert_eq!(devices[0].input, "ASUS FHD webcam");
+        assert_eq!(devices[1].input, "@device_pnp_2");
+        assert_eq!(devices[1].name, "USB Capture");
+        assert_eq!(devices[2].input, "@device_pnp_3");
+        assert_eq!(devices[2].name, "USB Capture");
+    }
 }

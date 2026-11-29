@@ -163,6 +163,12 @@ impl App {
                 }),
             )
             .route(
+                "/icons.svg",
+                get(|| async {
+                    asset("image/svg+xml", include_str!("../../../apps/web/icons.svg"))
+                }),
+            )
+            .route(
                 "/camora.svg",
                 get(|| async {
                     asset(
@@ -362,7 +368,15 @@ async fn replace(
 ) -> Result<StatusCode, ApiError> {
     config.validate().map_err(ApiError::invalid)?;
     for camera in config.cameras.values().filter(|camera| camera.enabled) {
-        camora_virtual_camera::validate_device(&camera.device).map_err(ApiError::invalid)?;
+        camora_virtual_camera::validate_device(&camera.device)
+            .and_then(|()| {
+                camora_virtual_camera::validate_video(
+                    camera.video.width,
+                    camera.video.height,
+                    camera.video.fps,
+                )
+            })
+            .map_err(ApiError::invalid)?;
     }
     tokio::spawn(async move { app.inner.lock().await.save(config).await })
         .await
@@ -377,7 +391,15 @@ async fn change(
 ) -> Result<StatusCode, ApiError> {
     if let Change::PutCamera { camera, .. } = &change {
         if camera.enabled {
-            camora_virtual_camera::validate_device(&camera.device).map_err(ApiError::invalid)?;
+            camora_virtual_camera::validate_device(&camera.device)
+                .and_then(|()| {
+                    camora_virtual_camera::validate_video(
+                        camera.video.width,
+                        camera.video.height,
+                        camera.video.fps,
+                    )
+                })
+                .map_err(ApiError::invalid)?;
         }
     }
     let create_only = headers
@@ -402,6 +424,19 @@ async fn change(
             }
         }
         let mut config = engine.config.clone();
+        if let Change::SetCameraEnabled { id, enabled: true } = &change {
+            if let Some(camera) = config.cameras.get(id) {
+                camora_virtual_camera::validate_device(&camera.device)
+                    .and_then(|()| {
+                        camora_virtual_camera::validate_video(
+                            camera.video.width,
+                            camera.video.height,
+                            camera.video.fps,
+                        )
+                    })
+                    .map_err(ApiError::invalid)?;
+            }
+        }
         change.apply(&mut config).map_err(ApiError::invalid)?;
         engine.save(config).await
     })
@@ -414,11 +449,18 @@ async fn devices() -> Json<Vec<Device>> {
     Json(camora_media::discover().await)
 }
 
-async fn capabilities() -> Json<Capabilities> {
+async fn capabilities(State(app): State<App>) -> Json<Capabilities> {
+    let mut ffmpeg = app.inner.lock().await.media_available;
+    if !ffmpeg {
+        ffmpeg = camora_media::available().await;
+        if ffmpeg {
+            app.inner.lock().await.media_available = true;
+        }
+    }
     let (virtual_camera, detail) = camora_virtual_camera::details();
     Json(Capabilities {
         platform: std::env::consts::OS.into(),
-        ffmpeg: camora_media::available().await,
+        ffmpeg,
         virtual_camera,
         virtual_camera_detail: detail.into(),
     })

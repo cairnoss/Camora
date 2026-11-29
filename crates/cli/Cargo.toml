@@ -9,6 +9,7 @@ camora-agent.workspace = true
 camora-client.workspace = true
 camora-daemon.workspace = true
 camora-media.workspace = true
+camora-virtual-camera.workspace = true
 camora-runtime.workspace = true
 tempfile.workspace = true
 tokio.workspace = true

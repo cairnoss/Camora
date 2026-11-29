@@ -6,6 +6,7 @@ edition.workspace = true
 anyhow.workspace = true
 camora-core.workspace = true
 camora-media.workspace = true
+camora-virtual-camera.workspace = true
 tempfile.workspace = true
 url.workspace = true
 tokio = { workspace = true, features = ["io-util"] }

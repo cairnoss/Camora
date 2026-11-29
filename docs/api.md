@@ -27,7 +27,7 @@ Example change:
 }
 ```
 
-Use `put_source`, `put_output`, `put_route`, or `put_camera` with an ID and the corresponding object to create or update a resource. Send `Camora-Create-Only: true` with a put action to create a resource and receive HTTP 409 if the ID already exists. Use the matching `remove_*` action with an ID to remove it. `set_route_enabled` takes an ID and an `enabled` boolean. `switch_camera` takes a camera ID and a configured source ID.
+Use `put_source`, `put_output`, `put_route`, or `put_camera` with an ID and the corresponding object to create or update a resource. Send `Camora-Create-Only: true` with a put action to create a resource and receive HTTP 409 if the ID already exists. Use the matching `remove_*` action with an ID to remove it. `set_route_enabled` and `set_camera_enabled` take an ID and an `enabled` boolean. `switch_camera` takes a camera ID and a configured source ID.
 
 Set an output’s optional `playback_url` to record a separate viewer endpoint for a network output. This value is used by the dashboard and leaves the publish destination in effect.
 

@@ -4,7 +4,7 @@
 
 **Any Camera. Any Protocol. Any Destination.**
 
-Camora is a self-hosted video router. It connects cameras, screens, media files, and network streams to live outputs, recordings, or Linux virtual cameras. A background daemon runs the routes, and the web dashboard, Windows desktop app, CLI, and terminal UI use the same configuration.
+Camora is a self-hosted video router. It connects cameras, screens, media files, and network streams to live outputs, recordings, or virtual cameras on Windows and Linux. A background daemon runs the routes, and the web dashboard, Windows desktop app, CLI, and terminal UI use the same configuration.
 
 ## Quick start on Windows
 
@@ -40,10 +40,31 @@ Open `rtsp://127.0.0.1:8554/preview` in an RTSP player on the same computer. The
 | Inputs | Test pattern, media file, RTSP, RTMP, HTTP(S), UDP, and SRT |
 | Device capture | DirectShow cameras and desktop on Windows, V4L2 cameras and X11 on Linux, and AVFoundation on macOS |
 | Outputs | RTSP, RTMP, UDP and SRT MPEG-TS, local MPEG-TS recording, and a discard output for testing |
-| Virtual cameras | Linux with a provisioned [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) device. Windows and macOS virtual-camera output is pending. |
+| Virtual cameras | Windows 11 with the Camora provider installed, or Linux with a provisioned [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) device. macOS virtual-camera output is pending. |
 | Controls | Web dashboard, Windows desktop app, CLI, TUI, and [HTTP API](docs/api.md) |
 
 Media file sources loop by default. Clear **Loop video** or add the source with `--no-loop` to play once. Use absolute paths on the daemon host for files and recordings. Recordings require a fresh `.ts` destination for each session. Use `camora discover` to list capture devices and `camora tui` to manage routes from a terminal.
+
+### Windows virtual cameras
+
+The Windows x64 executable includes the Media Foundation camera provider. On Windows 11, install it once from an **Administrator PowerShell** in the project directory.
+
+```powershell
+.\dist\camora.exe camera install
+```
+
+Windows loads the provider from Program Files. Run the daemon normally after setup, then use **Virtual cameras → Add camera** in the web dashboard. Choose a source, a camera slot, and an optional display name. Camora publishes the camera for the current Windows user while its route is active.
+
+Windows supports four virtual camera slots (`windows-1` through `windows-4`) with configurable resolution and frame rate (defaulting to 1280 × 720 at 30 fps). You can also create, pause, or resume a camera from the CLI.
+
+```powershell
+.\dist\camora.exe source add test-pattern --type test
+.\dist\camora.exe camera create preview-camera --source test-pattern --device windows-1 --resolution 1280x720 --fps 30
+.\dist\camora.exe camera disable preview-camera
+.\dist\camora.exe camera enable preview-camera
+```
+
+### Linux virtual cameras
 
 For a Linux virtual camera, provision a writable loopback device, then connect a configured source to it.
 
@@ -54,7 +75,7 @@ camora camera list
 
 ## Build from source
 
-Install stable Rust and an FFmpeg build with libx264 and the protocols and devices you plan to use. Put FFmpeg on the daemon host’s PATH. The source build can also use `CAMORA_FFMPEG_PATH` and `CAMORA_MEDIAMTX_PATH` to select specific executables.
+Install stable Rust and an FFmpeg build with libx264 and the protocols and devices you plan to use. Windows source builds also need the MSVC C++ build tools and a Windows 11 SDK to build the bundled camera provider. Put FFmpeg on the daemon host’s PATH. The source build can also use `CAMORA_FFMPEG_PATH` and `CAMORA_MEDIAMTX_PATH` to select specific executables.
 
 ```sh
 cargo build --release --locked

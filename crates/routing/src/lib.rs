@@ -16,12 +16,16 @@ struct Job {
     output: Option<Output>,
     local_rtsp: Option<SocketAddr>,
     device: Option<String>,
+    #[cfg(all(windows, target_env = "msvc"))]
+    camera_name: Option<String>,
     video: Video,
 }
 
 struct Worker {
     job: Job,
     child: Option<MediaChild>,
+    #[cfg(all(windows, target_env = "msvc"))]
+    camera: Option<camora_virtual_camera::windows::Publisher>,
     progress: Arc<Mutex<Option<Instant>>>,
     started: Instant,
     retry_at: Instant,
@@ -35,6 +39,8 @@ impl Worker {
         Self {
             job,
             child: None,
+            #[cfg(all(windows, target_env = "msvc"))]
+            camera: None,
             progress: Arc::default(),
             started: now,
             retry_at: now,
@@ -44,6 +50,10 @@ impl Worker {
     }
 
     async fn stop(&mut self) {
+        #[cfg(all(windows, target_env = "msvc"))]
+        if let Some(camera) = self.camera.take() {
+            camera.stop().await;
+        }
         if let Some(mut child) = self.child.take() {
             let _ = child.process.kill().await;
         }
@@ -59,6 +69,16 @@ impl Worker {
         if self.completed {
             return;
         }
+        #[cfg(all(windows, target_env = "msvc"))]
+        if self
+            .camera
+            .as_ref()
+            .is_some_and(|camera| !camera.is_alive())
+        {
+            self.stop().await;
+            self.fail("The Windows virtual camera frame pipe closed".into());
+            return;
+        }
         if let Some(child) = &mut self.child {
             match child.process.try_wait() {
                 Ok(None) => {
@@ -70,13 +90,14 @@ impl Worker {
                     return;
                 }
                 Ok(Some(status)) if self.job.source.play_once && status.success() => {
-                    self.child = None;
+                    self.stop().await;
                     self.completed = true;
                     return;
                 }
-                Ok(Some(status)) => self.fail(format!(
-                    "FFmpeg exited ({status}). Check the source, destination and FFmpeg codecs."
-                )),
+                Ok(Some(status)) => {
+                    self.stop().await;
+                    self.fail(format!("FFmpeg exited ({status}). Check the source, destination and FFmpeg codecs."));
+                }
                 Err(_) => {
                     self.stop().await;
                     self.fail("Camora could not query the FFmpeg process".into());
@@ -94,6 +115,31 @@ impl Worker {
             &job.video,
         ) {
             Ok(mut child) => {
+                #[cfg(all(windows, target_env = "msvc"))]
+                if let Some((device, name)) = job.device.as_deref().zip(job.camera_name.as_ref()) {
+                    let stdout = child
+                        .process
+                        .stdout
+                        .take()
+                        .expect("Windows camera uses a frame pipe");
+                    match camora_virtual_camera::windows::Publisher::start(
+                        stdout,
+                        device,
+                        name.clone(),
+                        job.video.width,
+                        job.video.height,
+                        job.video.fps,
+                    )
+                    .await
+                    {
+                        Ok(publisher) => self.camera = Some(publisher),
+                        Err(error) => {
+                            let _ = child.process.kill().await;
+                            self.fail(format!("{error:#}"));
+                            return;
+                        }
+                    }
+                }
                 self.started = Instant::now();
                 self.progress = Arc::default();
                 if let Some(stderr) = child.process.stderr.take() {
@@ -159,6 +205,8 @@ impl Router {
                     output: Some(output),
                     local_rtsp,
                     device: None,
+                    #[cfg(all(windows, target_env = "msvc"))]
+                    camera_name: None,
                     video: route.video.clone(),
                 },
             );
@@ -171,6 +219,8 @@ impl Router {
                     output: None,
                     local_rtsp: None,
                     device: Some(camera.device.clone()),
+                    #[cfg(all(windows, target_env = "msvc"))]
+                    camera_name: config.camera_name(id),
                     video: camera.video.clone(),
                 },
             );

@@ -52,8 +52,13 @@ function button(text, handler, style = "") {
 }
 
 function icon(name) {
-  const element = el("span", undefined, "icon " + name);
+  const namespace = "http://www.w3.org/2000/svg";
+  const element = document.createElementNS(namespace, "svg");
+  const use = document.createElementNS(namespace, "use");
+  element.classList.add("icon");
   element.setAttribute("aria-hidden", "true");
+  use.setAttribute("href", "/icons.svg#" + name);
+  element.append(use);
   return element;
 }
 
@@ -83,9 +88,12 @@ async function refresh() {
   const session = state.session;
   const sequence = ++refreshSequence;
   try {
-    const [status, config, logs] = await Promise.all([api("status"), api("config"), api("logs")]);
-    if (session !== state.session || sequence !== refreshSequence) return;
-    const capabilities = state.capabilities || await api("capabilities");
+    const [status, config, logs, capabilities] = await Promise.all([
+      api("status"),
+      api("config"),
+      api("logs"),
+      api("capabilities")
+    ]);
     if (session !== state.session || sequence !== refreshSequence) return;
     state.capabilities = capabilities;
     Object.assign(state, { status, config, logs });
@@ -177,7 +185,7 @@ function render(force = false) {
 
 function configurePrimary(title, handler) {
   $("primary").hidden = false;
-  $("primary").textContent = "+ " + title;
+  $("primary").replaceChildren(icon("plus"), title);
   $("primary").onclick = handler;
 }
 
@@ -366,7 +374,9 @@ function resources(key, limit = Infinity) {
       sources: ["No sources yet", "Add a camera, stream, media file, screen or test pattern."],
       routes: ["No routes yet", "Create a route to connect a source to an output."],
       outputs: ["No outputs yet", "Add a network, recording or test destination."],
-      cameras: ["No virtual cameras yet", "Connect a source to an existing loopback device."]
+      cameras: ["No virtual cameras yet", state.capabilities?.platform === "windows"
+        ? "Connect a source to a Windows virtual camera slot."
+        : "Connect a source to an existing loopback device."]
     }[key];
     panel.append(empty(...copy, button("Get started", () => edit(key))));
     return panel;
@@ -375,7 +385,7 @@ function resources(key, limit = Infinity) {
     sources: ["Source", "Type", "Input"],
     outputs: ["Output", "Type", "Destination"],
     routes: ["Route", "Source → output", "Playback address", "Format", "State"],
-    cameras: ["Camera", "Display name", "Device", "Source", "State"]
+    cameras: ["Camera", "Display name", "Device", "Source", "Format", "State"]
   }[key];
   const wrap = el("div", undefined, "table-wrap");
   const table = el("table");
@@ -402,6 +412,7 @@ function resources(key, limit = Infinity) {
         row.insertCell().textContent = data.display_name || ("Camora Virtual Camera" + (list.length === 1 ? "" : " " + (index + 1)));
         row.insertCell().textContent = data.device;
         row.insertCell().textContent = data.source;
+        row.insertCell().textContent = data.video.width + " × " + data.video.height + " · " + data.video.fps + " fps";
       }
       const status = worker?.state || (data.enabled ? "starting" : "paused");
       const cell = row.insertCell();
@@ -412,6 +423,9 @@ function resources(key, limit = Infinity) {
     actions.append(button("Edit", () => edit(key, id)));
     if (key === "routes") actions.append(button(data.enabled ? "Pause" : "Resume", () => modify({
       action: "set_route_enabled", id, enabled: !data.enabled
+    })));
+    if (key === "cameras") actions.append(button(data.enabled ? "Pause" : "Resume", () => modify({
+      action: "set_camera_enabled", id, enabled: !data.enabled
     })));
     actions.append(button("Remove", () => remove(key, id)));
     row.insertCell().append(actions);
@@ -742,13 +756,29 @@ function edit(key, id) {
     } else {
       const inUse = new Set(Object.entries(config.cameras)
         .filter(([cameraId]) => cameraId !== id).map(([, camera]) => camera.device));
-      const device = devicePicker("Loopback device", "device", original.device, loadDevices,
-        entry => entry.virtual_camera && !inUse.has(entry.input), "/dev/video10");
       const display = input("display", original.display_name);
       display.placeholder = "Camora Virtual Camera";
-      fields.push(device.field, field("Display name (optional)", display), ...video.fields);
-      value = () => ({ source: source.value, device: device.value(), display_name: display.value.trim() || null,
-        enabled: original.enabled ?? true, video: video.value() });
+      const enabled = selectInput("enabled", [{ value: "yes", label: "Enabled" }, { value: "no", label: "Paused" }],
+        (original.enabled ?? true) ? "yes" : "no");
+      if (state.capabilities?.platform === "windows") {
+        const slots = ["windows-1", "windows-2", "windows-3", "windows-4"].filter(slot => !inUse.has(slot));
+        if (!slots.length) {
+          notice("All four Windows virtual camera slots are in use.");
+          return;
+        }
+        const selected = slots.includes(original.device) ? original.device : slots[0];
+        const device = selectInput("device", slots.map(slot => ({ value: slot, label: "Slot " + slot.at(-1) })), selected);
+        fields.push(field("Windows camera slot", device), field("Display name (optional)", display),
+          ...video.fields, field("Camera state", enabled));
+        value = () => ({ source: source.value, device: device.value, display_name: display.value.trim() || null,
+          enabled: enabled.value === "yes", video: video.value() });
+      } else {
+        const device = devicePicker("Loopback device", "device", original.device, loadDevices,
+          entry => entry.virtual_camera && !inUse.has(entry.input), "/dev/video10");
+        fields.push(device.field, field("Display name (optional)", display), ...video.fields, field("Camera state", enabled));
+        value = () => ({ source: source.value, device: device.value(), display_name: display.value.trim() || null,
+          enabled: enabled.value === "yes", video: video.value() });
+      }
     }
   }
   open((id ? "Edit " : "Add ") + singular, fields, () =>
@@ -797,12 +827,34 @@ for (const id of ["close-dialog", "cancel"]) {
 $("dialog").addEventListener("cancel", event => {
   if ($("submit").disabled) event.preventDefault();
 });
-document.documentElement.dataset.theme = localStorage.getItem("camora-theme")
-  || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $("theme").replaceChildren(icon(theme === "dark" ? "sun" : "moon"));
+}
+
+applyTheme(localStorage.getItem("camora-theme")
+  || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
 $("theme").addEventListener("click", () => {
   const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-  document.documentElement.dataset.theme = theme;
+  applyTheme(theme);
   localStorage.setItem("camora-theme", theme);
+});
+
+function setSidebarCollapsed(collapsed) {
+  const toggle = $("sidebar-toggle");
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  $("layout").dataset.sidebarCollapsed = String(collapsed);
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  toggle.setAttribute("aria-label", label);
+  toggle.title = label;
+  toggle.replaceChildren(icon(collapsed ? "sidebar-open" : "sidebar-close"));
+}
+
+setSidebarCollapsed(localStorage.getItem("camora-sidebar-collapsed") !== "false");
+$("sidebar-toggle").addEventListener("click", () => {
+  const collapsed = $("layout").dataset.sidebarCollapsed !== "true";
+  setSidebarCollapsed(collapsed);
+  localStorage.setItem("camora-sidebar-collapsed", String(collapsed));
 });
 window.addEventListener("hashchange", () => render(true));
 render();

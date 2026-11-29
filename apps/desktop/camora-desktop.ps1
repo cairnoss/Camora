@@ -66,6 +66,16 @@ foreach ($column in @(@('Route', 175), @('Source', 160), @('Output', 160), @('St
     $null = $routes.Columns.Add([string]$column[0], [int]$column[1])
 }
 
+$cameras = New-Object Windows.Forms.ListView
+$cameras.View = 'Details'
+$cameras.FullRowSelect = $true
+$cameras.HideSelection = $false
+$cameras.MultiSelect = $false
+$cameras.Dock = 'Fill'
+foreach ($column in @(@('Camera', 130), @('Display name', 175), @('Device', 100), @('Source', 120), @('Format', 135), @('State', 105))) {
+    $null = $cameras.Columns.Add([string]$column[0], [int]$column[1])
+}
+
 $services = New-Object Windows.Forms.ListView
 $services.View = 'Details'
 $services.Dock = 'Fill'
@@ -77,10 +87,12 @@ $tabs = New-Object Windows.Forms.TabControl
 $tabs.SetBounds(18, 96, 784, 332)
 $tabs.Anchor = 'Top, Bottom, Left, Right'
 $routeTab = [Windows.Forms.TabPage]::new('Routes')
+$cameraTab = [Windows.Forms.TabPage]::new('Virtual cameras')
 $serviceTab = [Windows.Forms.TabPage]::new('Services')
 $routeTab.Controls.Add($routes)
+$cameraTab.Controls.Add($cameras)
 $serviceTab.Controls.Add($services)
-$tabs.TabPages.AddRange(@($routeTab, $serviceTab))
+$tabs.TabPages.AddRange(@($routeTab, $cameraTab, $serviceTab))
 
 $toggle = New-Object Windows.Forms.Button
 $toggle.Text = 'Pause'
@@ -96,12 +108,22 @@ $dashboard.Add_Click({ Start-Process $uri.AbsoluteUri })
 $window.Controls.AddRange(@($heading, $summary, $tabs, $toggle, $dashboard))
 
 function Update-Selection {
-    $toggle.Enabled = $tabs.SelectedTab -eq $routeTab -and $routes.SelectedItems.Count -eq 1 -and -not $script:pendingChange
-    if ($routes.SelectedItems.Count -eq 1) {
-        $toggle.Text = if ($routes.SelectedItems[0].Tag) { 'Pause' } else { 'Resume' }
+    if ($tabs.SelectedTab -eq $routeTab) {
+        $toggle.Enabled = $routes.SelectedItems.Count -eq 1 -and -not $script:pendingChange
+        if ($routes.SelectedItems.Count -eq 1) {
+            $toggle.Text = if ($routes.SelectedItems[0].Tag) { 'Pause' } else { 'Resume' }
+        }
+    } elseif ($tabs.SelectedTab -eq $cameraTab) {
+        $toggle.Enabled = $cameras.SelectedItems.Count -eq 1 -and -not $script:pendingChange
+        if ($cameras.SelectedItems.Count -eq 1) {
+            $toggle.Text = if ($cameras.SelectedItems[0].Tag) { 'Pause' } else { 'Resume' }
+        }
+    } else {
+        $toggle.Enabled = $false
     }
 }
 $routes.Add_SelectedIndexChanged({ Update-Selection })
+$cameras.Add_SelectedIndexChanged({ Update-Selection })
 $tabs.Add_SelectedIndexChanged({ Update-Selection })
 $script:serviceSignature = $null
 $script:pendingChange = $null
@@ -110,8 +132,9 @@ $script:pendingConfig = $null
 
 $toggle.Add_Click({
     if (-not $toggle.Enabled) { return }
-    $item = $routes.SelectedItems[0]
-    $json = @{ action = 'set_route_enabled'; id = $item.Name; enabled = (-not $item.Tag) } | ConvertTo-Json -Compress
+    $action = if ($tabs.SelectedTab -eq $cameraTab) { 'set_camera_enabled' } else { 'set_route_enabled' }
+    $item = if ($tabs.SelectedTab -eq $cameraTab) { $cameras.SelectedItems[0] } else { $routes.SelectedItems[0] }
+    $json = @{ action = $action; id = $item.Name; enabled = (-not $item.Tag) } | ConvertTo-Json -Compress
     $content = [Net.Http.StringContent]::new($json, [Text.Encoding]::UTF8, 'application/json')
     $script:pendingChange = $api.PostAsync('changes', $content)
     Update-Selection
@@ -136,8 +159,8 @@ function Render-Status($status, $config) {
     }
     $summary.Text = "Daemon online  |  $($status.sources) sources  |  $($status.outputs) outputs  |  $($status.cameras) virtual cameras"
     $entries = @($config.routes.PSObject.Properties)
-    if ($routes.Items.Count -eq $entries.Count) {
-        $unchanged = $true
+    $unchanged = $routes.Items.Count -eq $entries.Count
+    if ($unchanged) {
         foreach ($entry in $entries) {
             $item = $routes.Items[$entry.Name]
             $key = 'route/' + $entry.Name
@@ -150,26 +173,73 @@ function Render-Status($status, $config) {
                 break
             }
         }
-        if ($unchanged) { return }
     }
-    $selected = if ($routes.SelectedItems.Count) { $routes.SelectedItems[0].Name }
-    $routes.BeginUpdate()
-    try {
-        $routes.Items.Clear()
-        foreach ($entry in $entries) {
-            $route = $entry.Value
-            $item = [Windows.Forms.ListViewItem]::new($entry.Name)
-            $item.Name = $entry.Name
-            $item.Tag = [bool]$route.enabled
-            $key = 'route/' + $entry.Name
+    if (-not $unchanged) {
+        $selected = if ($routes.SelectedItems.Count) { $routes.SelectedItems[0].Name }
+        $routes.BeginUpdate()
+        try {
+            $routes.Items.Clear()
+            foreach ($entry in $entries) {
+                $route = $entry.Value
+                $item = [Windows.Forms.ListViewItem]::new($entry.Name)
+                $item.Name = $entry.Name
+                $item.Tag = [bool]$route.enabled
+                $key = 'route/' + $entry.Name
+                $worker = $status.workers.$key
+                $routeState = if ($worker) { $worker.state } elseif ($route.enabled) { 'starting' } else { 'paused' }
+                foreach ($field in @($route.source, $route.output, $routeState)) { $null = $item.SubItems.Add($field) }
+                $null = $routes.Items.Add($item)
+                if ($selected -ceq $item.Name) { $item.Selected = $true }
+            }
+        } finally { $routes.EndUpdate() }
+        Update-Selection
+    }
+    $cameraEntries = if ($config.cameras) { @($config.cameras.PSObject.Properties) } else { @() }
+    $camerasUnchanged = $cameras.Items.Count -eq $cameraEntries.Count
+    if ($camerasUnchanged) {
+        for ($i = 0; $i -lt $cameraEntries.Count; $i++) {
+            $entry = $cameraEntries[$i]
+            $cam = $entry.Value
+            $item = $cameras.Items[$entry.Name]
+            $displayName = if ($cam.display_name) { [string]$cam.display_name } elseif ($cameraEntries.Count -eq 1) { 'Camora Virtual Camera' } else { "Camora Virtual Camera $($i + 1)" }
+            $format = "$($cam.video.width) x $($cam.video.height) @ $($cam.video.fps) fps"
+            $key = 'camera/' + $entry.Name
             $worker = $status.workers.$key
-            $routeState = if ($worker) { $worker.state } elseif ($route.enabled) { 'starting' } else { 'paused' }
-            foreach ($field in @($route.source, $route.output, $routeState)) { $null = $item.SubItems.Add($field) }
-            $null = $routes.Items.Add($item)
-            if ($selected -ceq $item.Name) { $item.Selected = $true }
+            $camState = if ($worker) { $worker.state } elseif ($cam.enabled) { 'starting' } else { 'paused' }
+            if (-not $item -or $item.Tag -ne [bool]$cam.enabled -or
+                $item.SubItems[1].Text -cne $displayName -or
+                $item.SubItems[2].Text -cne $cam.device -or
+                $item.SubItems[3].Text -cne $cam.source -or
+                $item.SubItems[4].Text -cne $format -or
+                $item.SubItems[5].Text -cne $camState) {
+                $camerasUnchanged = $false
+                break
+            }
         }
-    } finally { $routes.EndUpdate() }
-    Update-Selection
+    }
+    if (-not $camerasUnchanged) {
+        $selectedCamera = if ($cameras.SelectedItems.Count) { $cameras.SelectedItems[0].Name }
+        $cameras.BeginUpdate()
+        try {
+            $cameras.Items.Clear()
+            for ($i = 0; $i -lt $cameraEntries.Count; $i++) {
+                $entry = $cameraEntries[$i]
+                $cam = $entry.Value
+                $item = [Windows.Forms.ListViewItem]::new($entry.Name)
+                $item.Name = $entry.Name
+                $item.Tag = [bool]$cam.enabled
+                $displayName = if ($cam.display_name) { [string]$cam.display_name } elseif ($cameraEntries.Count -eq 1) { 'Camora Virtual Camera' } else { "Camora Virtual Camera $($i + 1)" }
+                $format = "$($cam.video.width) x $($cam.video.height) @ $($cam.video.fps) fps"
+                $key = 'camera/' + $entry.Name
+                $worker = $status.workers.$key
+                $camState = if ($worker) { $worker.state } elseif ($cam.enabled) { 'starting' } else { 'paused' }
+                foreach ($field in @($displayName, $cam.device, $cam.source, $format, $camState)) { $null = $item.SubItems.Add([string]$field) }
+                $null = $cameras.Items.Add($item)
+                if ($selectedCamera -ceq $item.Name) { $item.Selected = $true }
+            }
+        } finally { $cameras.EndUpdate() }
+        Update-Selection
+    }
 }
 
 $timer = New-Object Windows.Forms.Timer
@@ -198,6 +268,7 @@ $timer.Add_Tick({
     } catch {
         $summary.Text = $_.Exception.GetBaseException().Message
         $routes.Items.Clear()
+        $cameras.Items.Clear()
         $services.Items.Clear()
         $script:serviceSignature = $null
         Update-Selection

@@ -356,6 +356,7 @@ pub enum Change {
     SetRouteEnabled { id: String, enabled: bool },
     PutCamera { id: String, camera: Camera },
     RemoveCamera { id: String },
+    SetCameraEnabled { id: String, enabled: bool },
     SwitchCamera { id: String, source: String },
 }
 
@@ -388,6 +389,13 @@ impl Change {
             }
             Self::RemoveCamera { id } => {
                 config.cameras.remove(&id).context("unknown camera")?;
+            }
+            Self::SetCameraEnabled { id, enabled } => {
+                config
+                    .cameras
+                    .get_mut(&id)
+                    .context("unknown camera")?
+                    .enabled = enabled
             }
             Self::SwitchCamera { id, source } => {
                 config
@@ -451,4 +459,106 @@ pub struct Capabilities {
     pub ffmpeg: bool,
     pub virtual_camera: bool,
     pub virtual_camera_detail: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_config() -> Config {
+        let mut config = Config::default();
+        config.sources.insert(
+            "test-pattern".into(),
+            Source {
+                kind: SourceKind::Test,
+                input: None,
+                play_once: false,
+            },
+        );
+        config
+    }
+
+    #[test]
+    fn camera_changes_apply_and_validate() -> Result<()> {
+        let mut config = test_config();
+        Change::PutCamera {
+            id: "cam-1".into(),
+            camera: Camera {
+                source: "test-pattern".into(),
+                display_name: Some("Studio Cam".into()),
+                device: "windows-1".into(),
+                video: Video {
+                    width: 1920,
+                    height: 1080,
+                    fps: 60,
+                },
+                enabled: true,
+            },
+        }
+        .apply(&mut config)?;
+        assert_eq!(config.camera_name("cam-1").as_deref(), Some("Studio Cam"));
+        assert!(config.cameras["cam-1"].enabled);
+
+        Change::SetCameraEnabled {
+            id: "cam-1".into(),
+            enabled: false,
+        }
+        .apply(&mut config)?;
+        assert!(!config.cameras["cam-1"].enabled);
+
+        Change::SwitchCamera {
+            id: "cam-1".into(),
+            source: "test-pattern".into(),
+        }
+        .apply(&mut config)?;
+
+        Change::RemoveCamera { id: "cam-1".into() }.apply(&mut config)?;
+        assert!(config.cameras.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn camera_validation_rejects_unknown_source_and_duplicate_device() {
+        let mut config = test_config();
+        let err = Change::PutCamera {
+            id: "cam-1".into(),
+            camera: Camera {
+                source: "missing".into(),
+                display_name: None,
+                device: "windows-1".into(),
+                video: Video::default(),
+                enabled: true,
+            },
+        }
+        .apply(&mut config)
+        .unwrap_err();
+        assert!(err.to_string().contains("unknown source"));
+
+        Change::PutCamera {
+            id: "cam-1".into(),
+            camera: Camera {
+                source: "test-pattern".into(),
+                display_name: None,
+                device: "windows-1".into(),
+                video: Video::default(),
+                enabled: true,
+            },
+        }
+        .apply(&mut config)
+        .unwrap();
+
+        let err = Change::PutCamera {
+            id: "cam-2".into(),
+            camera: Camera {
+                source: "test-pattern".into(),
+                display_name: None,
+                device: "windows-1".into(),
+                video: Video::default(),
+                enabled: true,
+            },
+        }
+        .apply(&mut config)
+        .unwrap_err();
+        assert!(err.to_string().contains("virtual device"));
+    }
 }
