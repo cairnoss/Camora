@@ -1,0 +1,12 @@
+[package]
+name = "camora-config"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+camora-core.workspace = true
+directories.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+toml.workspace = true

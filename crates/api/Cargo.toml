@@ -1,0 +1,15 @@
+[package]
+name = "camora-api"
+version.workspace = true
+edition.workspace = true
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+camora-config.workspace = true
+camora-core.workspace = true
+camora-media.workspace = true
+camora-routing.workspace = true
+camora-virtual-camera.workspace = true
+serde_json.workspace = true
+subtle.workspace = true
+tokio.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "camora-routing"
+version.workspace = true
+edition.workspace = true
+[dependencies]
+anyhow.workspace = true
+camora-core.workspace = true
+camora-media.workspace = true
+tempfile.workspace = true
+url.workspace = true
+tokio = { workspace = true, features = ["io-util"] }

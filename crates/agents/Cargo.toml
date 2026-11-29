@@ -1,0 +1,13 @@
+[package]
+name = "camora-agent"
+version.workspace = true
+edition.workspace = true
+description.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+camora-client.workspace = true
+camora-core.workspace = true
+camora-routing.workspace = true
+clap.workspace = true
+tokio.workspace = true

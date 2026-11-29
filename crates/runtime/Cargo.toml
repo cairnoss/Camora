@@ -1,0 +1,10 @@
+[package]
+name = "camora-runtime"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+camora-config.workspace = true
+ring.workspace = true
+tempfile.workspace = true

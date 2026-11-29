@@ -1,0 +1,20 @@
+[package]
+name = "camora"
+version.workspace = true
+edition.workspace = true
+description.workspace = true
+[dependencies]
+anyhow.workspace = true
+camora-agent.workspace = true
+camora-client.workspace = true
+camora-daemon.workspace = true
+camora-media.workspace = true
+camora-runtime.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+camora-config.workspace = true
+camora-core.workspace = true
+camora-tui.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true

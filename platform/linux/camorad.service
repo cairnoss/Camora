@@ -1,0 +1,20 @@
+[Unit]
+Description=Camora media routing daemon
+After=network.target
+
+[Service]
+Type=simple
+User=camora
+Group=camora
+Environment=CAMORA_DATA_DIR=/var/lib/camora
+EnvironmentFile=-/etc/camora/camora.env
+ExecStart=/usr/local/bin/camora daemon run
+Restart=on-failure
+StateDirectory=camora
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

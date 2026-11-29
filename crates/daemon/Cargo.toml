@@ -1,0 +1,11 @@
+[package]
+name = "camorad"
+version.workspace = true
+edition.workspace = true
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+camora-api.workspace = true
+camora-config.workspace = true
+camora-core.workspace = true
+tokio.workspace = true

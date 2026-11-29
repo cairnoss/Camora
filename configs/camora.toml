@@ -1,0 +1,16 @@
+[sources.test-pattern]
+kind = "test"
+
+[outputs.preview]
+kind = "udp"
+destination = "udp://127.0.0.1:5000"
+
+[routes.preview]
+source = "test-pattern"
+output = "preview"
+enabled = false
+
+[routes.preview.video]
+width = 640
+height = 360
+fps = 30

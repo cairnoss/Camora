@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+default-members = ["crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+description = "Camora — Any Camera. Any Protocol. Any Destination."
+
+[workspace.dependencies]
+anyhow = "1"
+axum = "0.8"
+camora-agent = { path = "crates/agents" }
+camora-daemon = { package = "camorad", path = "crates/daemon" }
+camora-runtime = { path = "crates/runtime" }
+camora-api = { path = "crates/api" }
+camora-client = { path = "crates/client" }
+camora-config = { path = "crates/config" }
+camora-core = { path = "crates/core" }
+camora-media = { path = "crates/media" }
+camora-routing = { path = "crates/routing" }
+camora-tui = { path = "crates/tui" }
+camora-virtual-camera = { path = "crates/virtual-camera" }
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.29"
+directories = "6"
+ring = "0.17"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "signal", "sync", "time"] }
+toml = "0.9"
+url = "2"

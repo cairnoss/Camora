@@ -1,0 +1,53 @@
+# Build output, bundled runtimes, and test artifacts
+/target/
+/dist/
+/.build/
+/runtime/
+*.exe
+*.dll
+*.pdb
+*.msi
+*.msix
+
+# Local Camora profiles, recordings, and exported backups
+/.local/
+/data/
+/recordings/
+/backups/
+/camora.toml
+/camora.json
+/backup.toml
+/backup.json
+*.local.toml
+*.local.json
+camora.toml.lock
+camora.json.lock
+camora.db
+camora.db-*
+*.pid
+*.log
+*.log.*
+*.tmp
+
+# Local credentials and environment files
+/.aws/
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+camora.env
+camora.env.*
+!camora.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+
+# Editor and operating-system files
+/.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini

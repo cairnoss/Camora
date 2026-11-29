@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0f19">
+  <title>Camora — Control center</title>
+  <link rel="icon" href="/camora.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/camora.css">
+  <script src="/camora.js" defer></script>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="#overview"><img src="/camora.svg" width="36" height="36" alt=""><strong>Camora</strong></a>
+    <nav aria-label="Workspace">
+      <a href="#overview" data-page="overview"><span class="icon grid"></span>Overview</a>
+      <a href="#sources" data-page="sources"><span class="icon video"></span>Sources</a>
+      <a href="#routes" data-page="routes"><span class="icon route"></span>Routes</a>
+      <a href="#outputs" data-page="outputs"><span class="icon output"></span>Outputs</a>
+      <a href="#cameras" data-page="cameras"><span class="icon camera"></span>Virtual cameras</a>
+      <a href="#services" data-page="services"><span class="icon route"></span>Services</a>
+      <a href="#settings" data-page="settings"><span class="icon settings"></span>Settings</a>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="daemon-dot" id="connection-dot"></div><div><strong id="connection">Connecting</strong><small id="version">Camora daemon</small></div>
+    </div>
+  </aside>
+  <main>
+    <header class="topbar">
+      <span>Workspace <span class="divider">/</span> <strong id="breadcrumb">Overview</strong></span>
+      <button id="theme" class="button icon-button" type="button" aria-label="Switch color theme" title="Switch color theme"><span class="icon theme"></span></button>
+    </header>
+    <div class="workspace">
+      <div class="notice" id="notice" role="status" hidden></div>
+      <div class="page-heading"><div><h1 id="title">Overview</h1><p id="subtitle">Any Camera. Any Protocol. Any Destination.</p></div><button class="button primary" id="primary" type="button" hidden></button></div>
+      <div id="content"></div>
+    </div>
+  </main>
+</div>
+<dialog id="dialog">
+  <form id="form">
+    <div class="dialog-header"><h2 id="dialog-title"></h2><button id="close-dialog" class="button icon-button" type="button" aria-label="Close">×</button></div>
+    <div id="fields"></div>
+    <p id="form-error" role="alert" class="form-error" hidden></p>
+    <div class="dialog-actions"><button id="cancel" class="button" type="button">Cancel</button><button class="button primary" id="submit" type="submit">Save</button></div>
+  </form>
+</dialog>
+</body>
+</html>
