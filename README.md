@@ -6,6 +6,8 @@
 
 Camora is a self-hosted video router. It connects cameras, screens, media files, and network streams to live outputs, recordings, or virtual cameras on Windows and Linux. A background daemon runs the routes, and the web dashboard, Windows desktop app, CLI, and terminal UI use the same configuration.
 
+> **Version 0.1.0** · Source builds and Windows x64 packaging are documented. macOS virtual camera output is pending. [Version and project details](version.md)
+
 ## Quick start on Windows
 
 Use the packaged Windows x64 `camora.exe` from `dist`. The package bundles FFmpeg and MediaMTX, which Camora starts and stops as needed. See [Build from source](#build-from-source) if you are starting from a checkout.
