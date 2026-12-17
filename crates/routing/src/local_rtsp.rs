@@ -55,9 +55,13 @@ pub fn endpoint(output: &mut Output) -> Option<SocketAddr> {
     } else {
         host.parse::<IpAddr>().ok()?
     };
-    address
-        .is_loopback()
-        .then(|| SocketAddr::new(address, url.port().unwrap_or(554)))
+    // Probe an ephemeral port so a server already listening on the requested
+    // port does not affect whether this address belongs to the Camora host.
+    let local_interface = address.is_loopback()
+        || (!address.is_unspecified()
+            && !address.is_multicast()
+            && TcpListener::bind(SocketAddr::new(address, 0)).is_ok());
+    local_interface.then(|| SocketAddr::new(address, url.port().unwrap_or(554)))
 }
 
 impl LocalRtsp {
@@ -231,6 +235,13 @@ fn start(
         config,
         "rtmp: false\nhls: false\nwebrtc: false\nsrt: false\nmoq: false"
     )?;
+    if !address.ip().is_loopback() {
+        writeln!(
+            config,
+            "authInternalUsers:\n- user: any\n  ips: [\"{}\"]\n  permissions:\n  - action: publish\n- user: any\n  permissions:\n  - action: read",
+            address.ip()
+        )?;
+    }
     writeln!(config, "paths:\n  all_others:\n    source: publisher")?;
     config.flush()?;
     let mut command = camora_media::background_command(executable);

@@ -35,6 +35,8 @@ Run this with the Windows package to create a route from a generated test patter
 
 Open `rtsp://127.0.0.1:8554/preview` in an RTSP player on the same computer. The packaged daemon starts the local listener when the route is enabled. The [Routes page](http://127.0.0.1:8765/#routes) shows the playback address and has a **Copy** button. If a remote streaming server supplies a separate viewer address, set **Playback URL** when editing the output.
 
+For RTSP playback on your local network, set the output destination to the Camora host’s LAN address, for example `rtsp://192.168.0.83:8554/preview`. Camora starts its RTSP listener on that interface. Open the same URL in an RTSP player on another device and allow the stream’s TCP port through the host firewall for your private network.
+
 You can also publish a built-in HTTP HLS stream (`--type hls`), using `127.0.0.1` for local playback or `0.0.0.0` to serve containers and LAN clients:
 
 ```powershell

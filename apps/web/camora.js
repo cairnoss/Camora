@@ -644,7 +644,7 @@ const outputFields = {
   udp: ["UDP destination", "udp://127.0.0.1:5000"],
   srt: ["SRT destination", "srt://receiver-host:9000?mode=caller"],
   rtmp: ["RTMP destination", "rtmp://stream-host/live/feed"],
-  rtsp: ["RTSP destination", "rtsp://stream-host:8554/camora"]
+  rtsp: ["RTSP destination", "rtsp://127.0.0.1:8554/camora"]
 };
 
 function targetEditor(key, original, loadDevices) {
@@ -683,6 +683,9 @@ function targetEditor(key, original, loadDevices) {
       Object.assign(playbackUrl, { autocomplete: "off", placeholder: "https://stream-host/watch" });
       const group = el("div", undefined, "form-group");
       group.append(addressField);
+      if (kind === "rtsp") {
+        group.append(el("p", "Use localhost for playback on this PC, or enter this PC’s LAN IP for playback on your local network.", "field-hint"));
+      }
       if (kind === "hls") {
         group.append(el("p", "Use 127.0.0.1 for local playback, 0.0.0.0 to serve containers/LAN clients, or a remote http(s):// server for HTTP PUT push.", "field-hint"));
       }
