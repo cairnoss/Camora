@@ -103,6 +103,25 @@ impl Client {
 
     pub fn health(&self) -> Result<()> {
         let health: Value = self.get("health")?;
+        Self::validate_health(health)
+    }
+
+    /// A locked dashboard can still be opened to enter a token in Settings.
+    pub fn dashboard_requires_token(&self) -> Result<bool> {
+        let response = self.request(Method::GET, "health").send()?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            let body: Value = response.json()?;
+            ensure!(
+                body["error"] == "A valid Camora API token is required",
+                "Unexpected authentication response"
+            );
+            return Ok(true);
+        }
+        Self::validate_health(response.error_for_status()?.json()?)?;
+        Ok(false)
+    }
+
+    fn validate_health(health: Value) -> Result<()> {
         ensure!(
             health["name"] == "Camora" && health["ready"] == true,
             "unexpected Camora health response"

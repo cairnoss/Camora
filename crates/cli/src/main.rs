@@ -225,6 +225,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let action = match cli.command {
+        Action::Desktop => return desktop(&cli.server),
         Action::Daemon {
             command: DaemonAction::Run,
         } => {
@@ -265,7 +266,7 @@ fn main() -> Result<()> {
     let client = Client::new(cli.server.clone())?;
     match action {
         Action::Version | Action::Bundle { .. } | Action::Notices => unreachable!(),
-        Action::Desktop => return desktop(&client, &cli.server),
+        Action::Desktop => unreachable!(),
         Action::Doctor => {
             println!(
                 "Camora {} on {}",
@@ -534,42 +535,20 @@ fn start_local(server: &Option<String>) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn desktop(client: &Client, server: &Option<String>) -> Result<()> {
-    use std::os::windows::process::CommandExt;
-
-    if client.health().is_err() && server.is_none() && env::var_os("CAMORA_SERVER_URL").is_none() {
-        start_local(server)?;
-    }
-    let directory = tempfile::tempdir()?;
-    let script = directory.path().join("camora-desktop.ps1");
-    fs::write(
-        &script,
-        include_bytes!("../../../apps/desktop/camora-desktop.ps1"),
-    )?;
-    fs::write(
-        directory.path().join("camora.ico"),
-        include_bytes!("../../../assets/branding/camora.ico"),
-    )?;
-    let status = Command::new("powershell.exe")
-        .args([
-            "-NoLogo",
-            "-NoProfile",
-            "-STA",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-        ])
-        .arg(script)
-        .args(["-Server", client.url()])
-        .creation_flags(0x08000000)
-        .status()
-        .context("open the Camora desktop window")?;
-    ensure!(status.success(), "Camora desktop exited ({status})");
+fn desktop(server: &Option<String>) -> Result<()> {
+    ensure!(
+        server.is_none(),
+        "Desktop is local only. Open the remote dashboard in your browser."
+    );
+    let native = env::current_exe()?.with_file_name("camora-desktop.exe");
+    Command::new(native)
+        .env_remove("CAMORA_SERVER_URL")
+        .spawn()
+        .context("launch Camora Desktop (install camora-desktop.exe alongside camora.exe)")?;
     Ok(())
 }
-
 #[cfg(not(windows))]
-fn desktop(_: &Client, _: &Option<String>) -> Result<()> {
+fn desktop(_: &Option<String>) -> Result<()> {
     bail!("the native desktop window is available on Windows; open the Camora dashboard")
 }
 

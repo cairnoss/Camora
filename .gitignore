@@ -1,5 +1,6 @@
 # Build output, bundled runtimes, and test artifacts
 /target/
+/apps/desktop/target/
 /dist/
 /.build/
 /runtime/

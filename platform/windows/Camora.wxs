@@ -1,0 +1,47 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Camora Desktop" Manufacturer="Camora" Version="$(Version)"
+           UpgradeCode="E9B84703-A45B-4C3A-B122-497D6698A843" Scope="perMachine">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Camora Desktop is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="mszip" />
+    <Icon Id="Camora.ico" SourceFile="$(Payload)\camora.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Camora.ico" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Camora">
+        <Component Id="Engine">
+          <File Id="Cli" Source="$(Payload)\camora.exe" KeyPath="yes" />
+          <RemoveFile Id="UserConfig" Property="CamoraProfileCleanup" Name="camora.toml" On="uninstall" />
+          <RemoveFile Id="UserConfigLock" Property="CamoraProfileCleanup" Name="camora.toml.lock" On="uninstall" />
+          <RemoveFile Id="UserLog" Property="CamoraProfileCleanup" Name="camora.log" On="uninstall" />
+          <RemoveFile Id="CachedFfmpeg" Property="CamoraFfmpegCleanup" Name="ffmpeg.exe" On="uninstall" />
+          <RemoveFile Id="CachedMediaMtx" Property="CamoraMediaMtxCleanup" Name="mediamtx.exe" On="uninstall" />
+          <RemoveFolder Id="EmptyFfmpegCache" Property="CamoraFfmpegCleanup" On="uninstall" />
+          <RemoveFolder Id="EmptyMediaMtxCache" Property="CamoraMediaMtxCleanup" On="uninstall" />
+          <Environment Id="CliPath" Name="PATH" Value="[INSTALLFOLDER]" Action="set"
+                       Part="last" System="yes" Permanent="no" />
+        </Component>
+        <Component Id="Desktop">
+          <File Id="App" Source="$(Payload)\camora-desktop.exe" KeyPath="yes">
+            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Camora Desktop"
+                      Advertise="yes" WorkingDirectory="INSTALLFOLDER" Icon="Camora.ico" />
+          </File>
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <SetProperty Id="CamoraProfileCleanup" Value="[AppDataFolder]Camora\config" Before="RemoveFiles"
+                 Sequence="execute" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+    <SetProperty Id="CamoraFfmpegCleanup" Value="[AppDataFolder]Camora\config\runtime\$(FfmpegHash)"
+                 Before="RemoveFiles" Sequence="execute" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+    <SetProperty Id="CamoraMediaMtxCleanup" Value="[AppDataFolder]Camora\config\runtime\$(MediaMtxHash)"
+                 Before="RemoveFiles" Sequence="execute" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+    <Feature Id="Camora" Title="Camora Desktop" Level="1">
+      <ComponentRef Id="Engine" />
+      <ComponentRef Id="Desktop" />
+      <Files Include="$(WinUI)\**" Directory="INSTALLFOLDER">
+        <Exclude Files="$(WinUI)\camora-desktop.exe" />
+        <Exclude Files="$(WinUI)\camora.exe" />
+        <Exclude Files="$(WinUI)\**\*.pdb" />
+      </Files>
+    </Feature>
+  </Package>
+</Wix>
